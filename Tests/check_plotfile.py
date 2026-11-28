@@ -8,7 +8,8 @@
 Reads the plotfile's Header and Level_0/Cell_H (text files; no AMReX or numpy
 needed) and checks:
 
-  * one variable with the given name, one level, three dimensions;
+  * one variable with the given name, one level, three dimensions, Cartesian
+    coordinates, no ghost cells, cell-centred boxes;
   * the domain is NX x NY x 1 cells and spans prob_lo to prob_hi in x and y,
     within R times the extent prob_hi - prob_lo (not R times the coordinate, so
     a shifted corner is seen at large coordinates), and exactly 0 to 1 in z;
@@ -61,6 +62,12 @@ def read_header(path):
     h["domain_lo"], h["domain_hi"] = v[0:3], v[3:6]
     h["step"] = int(lines[i + 7].split()[0])
     h["dx"] = [float(x) for x in lines[i + 8].split()]
+    h["domain_type"] = v[6:9]
+    h["coord_sys"] = int(lines[i + 9])
+    h["boundary_width"] = int(lines[i + 10])
+    # Level line: the level, the number of boxes, the time.
+    lev = lines[i + 11].split()
+    h["level_line"] = [int(lev[0]), int(lev[1]), float(lev[2])]
     return h
 
 
@@ -77,6 +84,8 @@ def read_cell_h(path):
         if not m:
             sys.exit(f"{path}: cannot read a box from {s!r}")
         v = [int(x) for x in m.groups()]
+        if v[6:9] != [0, 0, 0]:
+            sys.exit(f"FAIL: {path}: box {s.strip()} is not cell-centred")
         boxes.append((v[0:3], v[3:6]))
     # Two blocks follow the FabOnDisk lines, each headed "<nbox>,<ncomp>":
     # the minima, then the maxima, one line per box.
@@ -92,7 +101,7 @@ def read_cell_h(path):
     for k in heads:
         rows = [[float(x) for x in s.strip().rstrip(",").split(",")] for s in lines[k + 1:k + 1 + nbox]]
         blocks.append(rows)
-    return boxes, files, blocks[0], blocks[1]
+    return boxes, files, blocks[0], blocks[1], int(lines[3])
 
 
 def main():
@@ -131,7 +140,13 @@ def main():
     c.eq("z extent and cell size", [h["prob_lo"][2:], h["prob_hi"][2:], h["dx"][2:]],
          [[0.0], [1.0], [1.0]])
 
-    boxes, files, mins, maxs = read_cell_h(a.plotfile / "Level_0" / "Cell_H")
+    c.eq("domain box type (0 0 0 is cell-centred)", h["domain_type"], [0, 0, 0])
+    c.eq("coordinate system (0 is Cartesian)", h["coord_sys"], 0)
+    c.eq("boundary width", h["boundary_width"], 0)
+    c.eq("level line (level, boxes, time)", h["level_line"], [0, a.n_boxes, 0.0])
+
+    boxes, files, mins, maxs, n_ghost = read_cell_h(a.plotfile / "Level_0" / "Cell_H")
+    c.eq("ghost cells", n_ghost, 0)
     c.eq("number of boxes", len(boxes), a.n_boxes)
     c.eq("number of data files (ranks that own a box)", len(files), a.n_files)
     for f in sorted(files):

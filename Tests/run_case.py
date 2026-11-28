@@ -16,6 +16,11 @@ import sys
 from pathlib import Path
 
 
+# Shorter than the CTest timeout of the tests (120 s), so a run that hangs is
+# stopped here and its output is shown.
+RUN_TIMEOUT_S = 100
+
+
 def split_args(argv):
     """Split argv at the --dir, --expect-abort, --run and --check markers."""
     out = {"--dir": [], "--expect-abort": [], "--run": [], "--check": []}
@@ -51,8 +56,14 @@ def main():
     run_dir.mkdir(parents=True)
 
     print("run:", " ".join(args["--run"]), flush=True)
-    run = subprocess.run(args["--run"], cwd=run_dir, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, encoding="utf-8", errors="backslashreplace")
+    try:
+        run = subprocess.run(args["--run"], cwd=run_dir, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, encoding="utf-8", errors="backslashreplace",
+                             timeout=RUN_TIMEOUT_S)
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout or ""
+        print(out if isinstance(out, str) else out.decode("utf-8", "backslashreplace"), flush=True)
+        sys.exit(f"FAIL: the run did not end within {RUN_TIMEOUT_S} s and was stopped")
     print(run.stdout, flush=True)
 
     if expect:

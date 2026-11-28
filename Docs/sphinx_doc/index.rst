@@ -1,8 +1,8 @@
 dense-gas
 =========
 
-dense-gas is a two-dimensional shallow-layer solver for heavy gas clouds on the
-ground, for the
+dense-gas will be a two-dimensional shallow-layer solver for heavy gas clouds on
+the ground, for the
 `Energy Research and Forecasting (ERF) <https://github.com/erf-model/ERF>`__
 atmospheric code, built on `AMReX <https://github.com/AMReX-Codes/amrex>`__.
 The name is a working name.

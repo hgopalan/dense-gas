@@ -10,6 +10,10 @@ target_link_libraries(densegas_lib PUBLIC AMReX::amrex)
 add_executable(densegas main.cpp)
 target_link_libraries(densegas PRIVATE densegas_lib)
 
+# The Intel compiler's default floating-point model assumes that no value is a
+# NaN or an infinity, which would let it remove the checks of the inputs.
+target_compile_options(densegas_lib PRIVATE $<$<CXX_COMPILER_ID:IntelLLVM>:-fp-model=precise>)
+
 # Warning flags for dense-gas's own sources only (AMReX is a SYSTEM subdirectory).
 foreach(tgt densegas_lib densegas)
     if(MSVC)

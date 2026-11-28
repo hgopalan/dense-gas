@@ -2,7 +2,6 @@
 
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
-#include <AMReX_Vector.H>
 
 #include <algorithm>
 #include <cmath>
@@ -31,7 +30,7 @@ require_count (const amrex::ParmParse& pp, const std::string& key, int want)
 }
 
 //! Abort unless lo <= v <= hi. The value is read as a long integer, so a
-//! value too large for an int is reported as typed and does not wrap.
+//! value too large for an int does not wrap.
 int
 checked_int (long long v, long long lo, long long hi, const std::string& key,
              const std::string& where)
@@ -59,6 +58,9 @@ read_inputs ()
     Inputs in;
     const amrex::ParmParse pp("densegas");
     const char* const dir_name[2] = {"x", "y"};
+    // The corners as typed. They are compared in double precision before they
+    // are stored in the precision of the build.
+    double lo_typed[2] = {0.0, 0.0};
 
     // n_cell: required, two integers, each in [1, n_cell_max]
     {
@@ -76,13 +78,15 @@ read_inputs ()
     // prob_lo: optional, two finite reals
     if (pp.contains("prob_lo")) {
         require_count(pp, "prob_lo", 2);
-        amrex::Vector<amrex::Real> v;
+        std::vector<double> v;
         pp.getarr("prob_lo", v);
         for (int d = 0; d < 2; ++d) {
-            if (!std::isfinite(v[d])) {
+            const auto stored = static_cast<amrex::Real>(v[d]);
+            if (!std::isfinite(v[d]) || !std::isfinite(stored)) {
                 amrex::Abort("densegas.prob_lo must be finite in x and y");
             }
-            in.prob_lo[d] = v[d];
+            lo_typed[d] = v[d];
+            in.prob_lo[d] = stored;
         }
     }
 
@@ -92,23 +96,31 @@ read_inputs ()
             amrex::Abort("densegas.prob_hi is required: the upper corner of the domain in x and y, m");
         }
         require_count(pp, "prob_hi", 2);
-        amrex::Vector<amrex::Real> v;
+        std::vector<double> v;
         pp.getarr("prob_hi", v);
         for (int d = 0; d < 2; ++d) {
-            if (!std::isfinite(v[d])) {
+            const auto stored = static_cast<amrex::Real>(v[d]);
+            if (!std::isfinite(v[d]) || !std::isfinite(stored)) {
                 amrex::Abort("densegas.prob_hi must be finite in x and y");
             }
-            if (!(v[d] > in.prob_lo[d])) {
+            if (!(v[d] > lo_typed[d])) {
                 amrex::Abort("densegas.prob_hi must be greater than densegas.prob_lo in x and y");
             }
-            in.prob_hi[d] = v[d];
+            // Greater as typed, but not once stored: single precision only.
+            if (!(stored > in.prob_lo[d])) {
+                std::string msg = "densegas.prob_lo and densegas.prob_hi are the same number in ";
+                msg += dir_name[d];
+                msg += " in this build's floating-point precision";
+                amrex::Abort(msg);
+            }
+            in.prob_hi[d] = stored;
         }
     }
 
     // The cell size (prob_hi - prob_lo) / n_cell must be one the precision of
     // the build can tell apart from the coordinates: finite, a normal number,
     // and at least machine epsilon times the largest coordinate. Below that,
-    // neighbouring cell edges fall on the same floating-point number.
+    // neighbouring cell edges can fall on the same floating-point number.
     for (int d = 0; d < 2; ++d) {
         const amrex::Real extent = in.prob_hi[d] - in.prob_lo[d];
         const amrex::Real dx = extent / static_cast<amrex::Real>(in.n_cell[d]);
@@ -139,6 +151,20 @@ read_inputs ()
         long long v = 0;
         pp.get("max_grid_size", v);
         in.max_grid_size = checked_int(v, 1, std::numeric_limits<int>::max(), "max_grid_size", "");
+    }
+
+    // The number of boxes the two keys give together: each at most 2^29, so
+    // the product fits a long integer.
+    {
+        const long long mgs = in.max_grid_size;
+        const long long n_boxes = ((in.n_cell[0] + mgs - 1) / mgs) * ((in.n_cell[1] + mgs - 1) / mgs);
+        if (n_boxes > n_boxes_max) {
+            std::string msg = "densegas.n_cell and densegas.max_grid_size give ";
+            msg += std::to_string(n_boxes);
+            msg += " boxes; the most allowed is ";
+            msg += std::to_string(n_boxes_max);
+            amrex::Abort(msg);
+        }
     }
 
     // plot_file: optional, one string, not empty

@@ -32,7 +32,7 @@ option(DENSEGAS_MPI          "Build with MPI"                                   
 option(DENSEGAS_OMP          "Build with OpenMP"                                    OFF)
 option(DENSEGAS_TESTING      "AMReX_TESTING + assertions (SNaN fills, as GPU CI)"   OFF)
 option(DENSEGAS_ENABLE_TESTS "Register the tests"                                   ON)
-option(DENSEGAS_WERROR       "Warnings in dense-gas's own sources are errors"           OFF)
+option(DENSEGAS_WERROR       "Warnings in dense-gas's own sources are errors"       OFF)
 
 set(DENSEGAS_PRECISION DOUBLE CACHE STRING "Floating-point precision: DOUBLE or SINGLE")
 set_property(CACHE DENSEGAS_PRECISION PROPERTY STRINGS DOUBLE SINGLE)

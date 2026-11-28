@@ -8,9 +8,12 @@
 
 namespace densegas {
 
-//! Largest densegas.n_cell in x or y: 2^30, which leaves room below the largest
-//! int for ghost-cell and node indices.
-inline constexpr int n_cell_max = 1073741824;
+//! Largest densegas.n_cell in x or y: 2^29. AMReX's space-filling-curve ordering
+//! of the boxes needs every box index below 2^29.
+inline constexpr int n_cell_max = 536870912;
+
+//! Largest number of boxes: AMReX numbers the boxes with an int.
+inline constexpr long long n_boxes_max = 2147483647;
 
 /**
  * The run's inputs, all in the "densegas" namespace of the inputs file.
@@ -32,10 +35,12 @@ struct Inputs
     //! > prob_lo; (prob_hi - prob_lo) / n_cell resolvable in amrex::Real)
     amrex::Array<amrex::Real, 2> prob_hi{{amrex::Real(0.0), amrex::Real(0.0)}};
 
-    //! Largest box edge in cells (densegas.max_grid_size; default 64; >= 1)
+    //! Largest box edge in cells (densegas.max_grid_size; default 64; >= 1; with
+    //! n_cell, at most n_boxes_max boxes)
     int max_grid_size = 64;
 
-    //! Plotfile name prefix (densegas.plot_file; default "plt"; not empty)
+    //! Plotfile name prefix, which may hold a path (densegas.plot_file; default
+    //! "plt"; not empty)
     std::string plot_file = "plt";
 };
 

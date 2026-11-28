@@ -1,13 +1,14 @@
 # dense-gas
 
-dense-gas is a two-dimensional shallow-layer solver for heavy gas clouds on the
-ground, for the
+dense-gas will be a two-dimensional shallow-layer solver for heavy gas clouds on
+the ground, for the
 [Energy Research and Forecasting (ERF)](https://github.com/erf-model/ERF)
 atmospheric code, built on [AMReX](https://github.com/AMReX-Codes/amrex).
-A gas that is heavier than air spreads over the ground as a thin layer. The
-layer obeys the shallow-water equations with a reduced gravity, and it mixes
-with the air above it. dense-gas solves these equations on a fine 2D grid and
-hands the diluted gas to ERF's three-dimensional transport.
+A gas that is heavier than air spreads over the ground as a thin layer.
+dense-gas will model the layer with depth-averaged (shallow-layer) equations:
+the shallow-water form with a reduced gravity, plus the mixing of air into the
+layer. It will solve them on a fine 2D grid and hand the diluted gas to ERF's
+three-dimensional transport.
 
 The name is a working name.
 
@@ -23,14 +24,15 @@ integration and the documentation shell.
 - **Phase 0.** Repository skeleton and the solver core of
   [FLUME](https://github.com/erf-model/FLUME) (HLLC flux with hydrostatic
   reconstruction, wetting and drying, rasters, restart).
-- **Phase 1: carbon dioxide.** An isothermal dense gas: layer depth, momentum
+- **Phase 1: carbon dioxide.** Treated as an isothermal dense gas (a release at
+  ambient temperature): layer depth, momentum
   and gas mass with reduced gravity; entrainment of air; sources; terrain and
   building footprints; wind from ERF; the hand-off of diluted gas to an ERF
   scalar. Validation against field trials.
 - **Phase 2: liquefied natural gas (LNG).** A cold cloud with an energy
   equation, heat from the ground, humidity, pool spread and boil-off,
-  impoundments, and the outputs and validation that the vapor-dispersion
-  review of an LNG terminal asks for.
+  impoundments, and outputs and validation cases of the kind used in the
+  vapor-dispersion review of an LNG terminal.
 
 Not planned in these phases: chlorine and flashing jet releases, thermal
 radiation from pool fires, and feedback of the cloud's weight on ERF's flow.
