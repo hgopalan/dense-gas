@@ -1,0 +1,3 @@
+# Identical to ERF's files; whitespace checks do not apply to them.
+LICENSE.md -whitespace
+copyright.txt -whitespace
