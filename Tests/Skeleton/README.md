@@ -2,8 +2,9 @@
 
 ## Purpose
 
-Checks the part of dense-gas that exists before the solver: reading the inputs,
-building the grid and writing one plotfile. The depth of the gas layer is zero.
+Checks reading the inputs, building the grid and writing a plotfile, in a run
+without gas and without a step. Every field of the plotfile is zero. One more
+test, `steps_no_gas`, takes one step to a stop time with the same deck.
 
 ## Files
 
@@ -34,7 +35,8 @@ python3 ../Tests/check_plotfile.py skel00000 --n-cell 48 32 --prob-lo -10 5 --pr
 ## Expected Results
 
 - `inputs`: 6 boxes of 2 m cells in `skel00000`; one data file per MPI rank
-  that owns a box; `depth` is 0 in every box.
+  that owns a box; the five fields (`depth`, `discharge_x`, `discharge_y`,
+  `bed_elevation`, `surface_elevation`) are 0 in every box.
 - `inputs_defaults`: 4 boxes of 2.5 m cells in `plt00000`, which pins the
   default `densegas.max_grid_size` of 64.
 
@@ -49,7 +51,8 @@ boxes `ceil(n_cell_x / max_grid_size) * ceil(n_cell_y / max_grid_size)`.
 | `skeleton_defaults`          | 1       | the defaults                                             |
 | `skeleton_parmparse_verbose` | 1       | `amrex.parmparse.verbose=1` does not stop the run        |
 | `skeleton_unused_allowed`    | 1       | `amrex.abort_on_unused_inputs=0` lets an unread key pass |
+| `steps_no_gas`               | 1       | `densegas.stop_time=2.5` without gas: one step to 2.5 s; the run directory holds only `skel00000` and `skel00001` |
 
 ```bash
-ctest -R skeleton
+ctest -R "skeleton|steps_no_gas"
 ```

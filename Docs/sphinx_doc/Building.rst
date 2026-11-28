@@ -13,9 +13,10 @@ Requirements
 Getting the code
 ----------------
 
-dense-gas needs two submodules: ERF, and the AMReX that ERF pins. ERF's other
-submodules (RRTMGP, Noah-MP, WW3, EKAT, GoogleTest) are not used by the
-stand-alone build and need not be fetched.
+dense-gas needs three submodules: ERF, the AMReX that ERF pins, and FLUME,
+whose shallow-water solver advances the gas layer. ERF's other submodules
+(RRTMGP, Noah-MP, WW3, EKAT, GoogleTest) and FLUME's own ERF submodule are not
+used by the stand-alone build and need not be fetched.
 
 .. code-block:: bash
 
@@ -23,11 +24,20 @@ stand-alone build and need not be fetched.
    cd dense-gas
    git submodule update --init Submodules/ERF
    git -C Submodules/ERF submodule update --init --depth 1 Submodules/AMReX
+   git submodule update --init Submodules/FLUME
 
-``git clone --recursive`` also works. It fetches every submodule of ERF.
+``git clone --recursive`` also works. It fetches every submodule of ERF, and
+FLUME's copy of ERF.
 
 dense-gas has no AMReX pin of its own. AMReX is built from
 ``Submodules/ERF/Submodules/AMReX``. The stand-alone build compiles no ERF code.
+
+Only FLUME's ``Source`` folder is built, as the library ``flume_lib``, on the
+same AMReX. FLUME pins the same ERF commit as dense-gas at the pinned FLUME
+commit; when either pin moves, the two must be moved together, so that
+FLUME's sources are built on the AMReX they were tested with. FLUME's sources
+are built with FLUME's warning flags, and ``DENSEGAS_WERROR`` does not apply
+to them.
 
 Configure, build and test
 -------------------------
@@ -58,9 +68,6 @@ CMake options
    * - ``DENSEGAS_MPI``
      - ``ON``
      - Build with MPI.
-   * - ``DENSEGAS_OMP``
-     - ``OFF``
-     - Build with OpenMP. Cannot be combined with a GPU backend.
    * - ``DENSEGAS_PRECISION``
      - ``DOUBLE``
      - Floating-point precision: ``DOUBLE`` or ``SINGLE``.
@@ -91,8 +98,12 @@ CMake options
 A value of ``DENSEGAS_PRECISION`` or ``DENSEGAS_GPU_BACKEND`` outside its list stops
 the configure step.
 
-Moving the ERF submodule
-------------------------
+dense-gas builds without OpenMP, as FLUME does: MPI ranks and GPUs only.
+``-DDENSEGAS_OMP=ON``, an option of earlier versions, stops the configure step
+with a message that says how to remove it from the cache.
+
+Moving the ERF and FLUME submodules
+-----------------------------------
 
 .. code-block:: bash
 
@@ -102,6 +113,18 @@ Moving the ERF submodule
    git add Submodules/ERF
 
 AMReX moves with ERF, so rebuild and run the tests after moving the pin.
+
+.. code-block:: bash
+
+   git -C Submodules/FLUME fetch
+   git -C Submodules/FLUME checkout <commit>
+   git add Submodules/FLUME
+
+Move the two together: FLUME's sources are tested on the AMReX of the ERF
+commit FLUME pins. The configure step compares that AMReX commit with the one
+checked out in ``Submodules/ERF/Submodules/AMReX`` and prints a warning when
+they differ. If the clone of ERF does not hold the commit FLUME pins, it
+compares the two ERF commits instead.
 
 Building the documentation
 --------------------------
