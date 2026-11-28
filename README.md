@@ -13,8 +13,10 @@ The name is a working name.
 
 ## Status
 
-Nothing runs yet. This commit holds the README, the licence and ERF as a
-submodule.
+There is no solver yet. The executable, `densegas`, reads an inputs file,
+builds the grid and writes one plotfile in which the depth of the gas layer is
+zero. The repository holds the build system, the test harness, the continuous
+integration and the documentation shell.
 
 ## Planned scope
 
@@ -35,14 +37,34 @@ radiation from pool fires, and feedback of the cloud's weight on ERF's flow.
 
 ## Layout
 
-| Path             | Contents                                       |
-| ---------------- | ---------------------------------------------- |
-| `Submodules/ERF` | ERF, pinned to a commit. AMReX comes through ERF. |
+| Path                | Contents                                                        |
+| ------------------- | --------------------------------------------------------------- |
+| `Source`            | dense-gas's sources.                                            |
+| `Tests`             | Test decks, the test runner and the check scripts.              |
+| `Docs/sphinx_doc`   | The documentation (Sphinx).                                     |
+| `.github/workflows` | Continuous integration: builds and tests, style, documentation. |
+| `Submodules/ERF`    | ERF, pinned to a commit. AMReX comes through ERF.               |
 
 dense-gas uses ERF the way FLUME, [GALE](https://github.com/erf-model/GALE) and
 [FLARE](https://github.com/erf-model/FLARE) do: ERF is a submodule, dense-gas
 holds only its own files, and every change dense-gas needs in ERF goes to ERF
 as a pull request.
+
+## Building and testing
+
+dense-gas needs CMake 3.25 or newer, a C++20 compiler and, for the tests,
+Python 3. MPI is optional and on by default. Two submodules are needed: ERF,
+and the AMReX that ERF pins.
+
+```bash
+git clone https://github.com/hgopalan/dense-gas.git
+cd dense-gas
+git submodule update --init Submodules/ERF
+git -C Submodules/ERF submodule update --init --depth 1 Submodules/AMReX
+cmake -S . -B build-rel -DCMAKE_BUILD_TYPE=Release
+cmake --build build-rel -j 8
+ctest --test-dir build-rel --output-on-failure
+```
 
 ## Acknowledgements
 
