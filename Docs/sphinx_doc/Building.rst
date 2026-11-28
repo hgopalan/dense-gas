@@ -121,8 +121,10 @@ AMReX moves with ERF, so rebuild and run the tests after moving the pin.
    git add Submodules/FLUME
 
 Move the two together: FLUME's sources are tested on the AMReX of the ERF
-commit FLUME pins. The configure step compares that commit with the one in
-``Submodules/ERF`` and prints a warning when they differ.
+commit FLUME pins. The configure step compares that AMReX commit with the one
+checked out in ``Submodules/ERF/Submodules/AMReX`` and prints a warning when
+they differ. If the clone of ERF does not hold the commit FLUME pins, it
+compares the two ERF commits instead.
 
 Building the documentation
 --------------------------

@@ -49,11 +49,14 @@ struct Inputs
     int plot_int = 0;
 
     //! Time at which the run stops, s (densegas.stop_time; no default; finite,
-    //! >= 0). In double precision in every build, as the time is.
+    //! >= 0, also finite once stored in amrex::Real, as the plotfile header
+    //! holds it). In double precision in every build, as the time is.
     std::optional<double> stop_time;
 
     //! Largest number of steps (densegas.max_step; no default; >= 0). With
-    //! neither stop_time nor max_step the run takes no step.
+    //! neither stop_time nor max_step the run takes no step. The run ends at
+    //! whichever of the two comes first. Above 0 and without stop_time, an
+    //! initial depth must be above dry_depth: the gas sets the time step.
     std::optional<int> max_step;
 
     //! CFL number of the time step, with the rates of the two directions added
@@ -113,7 +116,9 @@ struct Inputs
 [[nodiscard]] inline double
 reduced_gravity (double gravity, double gas, double ambient)
 {
-    return gravity * (gas - ambient) / gas;
+    // The ratio first: it is below 1, so the product cannot overflow where
+    // gravity itself does not.
+    return gravity * ((gas - ambient) / gas);
 }
 
 //! Read and check the "densegas" namespace. Aborts on a bad value or an unknown key.

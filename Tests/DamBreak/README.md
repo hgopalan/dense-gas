@@ -53,18 +53,26 @@ The depth errors are fractions of the depth step (of the deep side when the
 other is empty). The summed depth is the same in the first and the last
 plotfile to round-off. With g in place of g' the shock would be at 79.3 m.
 
+The front at 93.8 m is that of this model, which sets no condition at the
+edge of the cloud. A real gas front is held back by the air ahead of it and
+moves 2 to 3 times more slowly (`Docs/sphinx_doc/Theory.rst`). The dry-ground
+runs check the solver against the model, not the model against a gas cloud.
+
+On 1, 2 and 4 ranks every value of both plotfiles is the same.
+
 ## CTest
 
 | Test                           | Ranks   | Checks                                              |
 |--------------------------------|---------|-----------------------------------------------------|
 | `dam_break_x_np1`, `_np2`, `_np4` | 1, 2, 4 | the exact solution at g' = 4.905 m/s2 (bounds 2 %, 0.5 %, 1 cell) |
-| `dam_break_y`                  | 2       | the same along y, deep side at high y               |
-| `dam_break_x_second_order`     | 2       | `densegas.order = 2`: L1 error at most 0.7 %        |
+| `dam_break_x_np2_same_as_np1`, `dam_break_x_np4_same_as_np1` | 1 | every value, the time and the step equal those of the 1-rank run (need MPI) |
+| `dam_break_y_np1`, `dam_break_y` | 1, 2 | the same along y, deep side at high y               |
+| `dam_break_x_second_order_np1`, `dam_break_x_second_order` | 1, 2 | `densegas.order = 2`: L1 error at most 0.7 % |
 | `dam_break_dry_x`              | 2       | Ritter's solution; no gas beyond the front          |
-| `dam_break_dry_x_no_tolerance` | 2       | `densegas.dry_depth = 0`: a trace ahead of the front |
-| `dam_break_x_gravity_keys`     | 2       | gravity 19.62, air 2.45, gas 4.9: g' = 9.81 m/s2, state at 5 s |
-| `dam_break_first_step_cfl`     | 1       | the first step at `densegas.cfl = 0.25`, in closed form |
-| `steps_max_step_plot_int`, `steps_max_step_zero`, `steps_stop_time_zero`, `steps_dam_at_last_centre` | 1 | which plotfiles are written; the dam at the last cell centre |
+| `dam_break_dry_x_no_tolerance` | 1       | `densegas.dry_depth = 0`: a trace ahead of the front |
+| `dam_break_x_gravity_keys`     | 1       | gravity 13.08, air 1.2, gas 4.8 (ratio 4): g' = 9.81 m/s2, state at 5 s |
+| `dam_break_first_step_cfl`, `dam_break_first_step_cfl_one` | 1 | the first step at `densegas.cfl = 0.25` and at 1, in closed form |
+| `steps_max_step_plot_int`, `steps_max_step_zero`, `steps_stop_time_zero`, `steps_dam_at_last_centre` | 1 | which plotfiles are written, and nothing else; the dam at the last cell centre |
 
 ```bash
 ctest -R "dam_break|steps_"

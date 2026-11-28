@@ -6,6 +6,9 @@
 #include <FLUME_Flood.H>
 #include <FLUME_Inputs.H>
 
+#include <AMReX_Geometry.H>
+#include <AMReX_MultiFab.H>
+
 namespace densegas {
 
 /**

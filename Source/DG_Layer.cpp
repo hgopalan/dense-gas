@@ -41,7 +41,11 @@ Layer::Layer (const Inputs& in) : m_in(in), m_flood(flume_inputs(in))
 void
 Layer::evolve ()
 {
+    // FLUME's sequence for a run (FLUME_Flood.H). The maps and the logs are
+    // off, so the two start calls do nothing today.
+    m_flood.start_maps();
     m_flood.write_plotfile();
+    m_flood.start_logs();
     const bool limited = m_in.max_step.has_value() || m_in.stop_time.has_value();
     if (!limited) {
         amrex::Print() << "Neither densegas.stop_time nor densegas.max_step is set: no step is"

@@ -69,18 +69,21 @@ a valid number.
    * - ``densegas.plot_int``
      - integer
      - ``0``
-     - Steps between plotfiles. Must be 0 or more. The first and the last
-       state are always written; 0 writes only those.
+     - Steps between plotfiles. Must be from 0 to 2147483647. The first and
+       the last state are always written; 0 writes only those.
    * - ``densegas.stop_time``
      - real
      - none
      - Time at which the run stops, in seconds. Must be finite and 0 or more.
-       The last step is shortened to end at this time.
+       The last step is shortened to end at this time. With
+       ``densegas.max_step`` too, the run ends at whichever comes first.
    * - ``densegas.max_step``
      - integer
      - none
      - Largest number of steps. Must be from 0 to 2147483647. With neither
        ``densegas.stop_time`` nor ``densegas.max_step`` the run takes no step.
+       Above 0 and without ``densegas.stop_time``, an initial depth must be
+       above ``densegas.dry_depth``: the gas sets the time step.
    * - ``densegas.cfl``
      - real
      - ``0.5``
@@ -114,19 +117,23 @@ a valid number.
      - real
      - none
      - Initial depth of the gas layer, in metres, at rest. Must be finite and
-       0 or more. Without it the domain starts without gas.
+       0 or more, and small enough for the flux; see below the table. Without
+       it the domain starts without gas.
    * - ``densegas.init.dam_position``
      - real
      - none
      - Coordinate of a dam across the domain, in metres. Cells whose centre is
        below it start with ``densegas.init.depth``, the others with
        ``densegas.init.dam_depth``. Must be finite and leave a cell centre on
-       each side. Needs both depths.
+       each side: above the centre of the first cell and at or below the
+       centre of the last, along ``densegas.init.dam_direction``. Needs both
+       depths.
    * - ``densegas.init.dam_depth``
      - real
      - required with a dam
      - Initial depth on the high-coordinate side of the dam, in metres. Must
-       be finite and 0 or more. Needs ``densegas.init.dam_position``.
+       be finite and 0 or more, with the same upper limit as
+       ``densegas.init.depth``. Needs ``densegas.init.dam_position``.
    * - ``densegas.init.dam_direction``
      - ``x`` or ``y``
      - ``x``
@@ -153,6 +160,12 @@ with an integer. A run above that stops with a message naming both keys. There
 is no check against the memory of the machine: a grid within these limits can
 still ask for more cells or boxes than memory holds.
 
+The two initial depths have an upper limit that depends on the precision of
+the build. With :math:`c = \sqrt{g' h}`, the product :math:`c^3 h`, the size of
+the largest term of the flux, must be at most the largest floating-point
+number divided by 1024. For carbon dioxide (:math:`g'` = 3.38 m/s\ :sup:`2`)
+that is a depth of about 6e121 m in double precision and 7.8e13 m in single.
+
 Reduced gravity
 ---------------
 
@@ -168,8 +181,15 @@ The run prints it at start-up. It is computed in double precision and stored
 in the precision of the build; a value that is not a normal number above 0
 there stops the run with a message naming the three keys. See :doc:`Theory`.
 
-The reals are checked as typed, and those stored in the precision of the build
-(``cfl``, ``dry_depth`` and the ``init`` keys) must also be finite once stored.
+
+Reals as typed and as stored
+----------------------------
+
+The ranges of the reals are checked on the values as typed, in double
+precision. ``stop_time``, ``cfl``, ``dry_depth`` and the ``init`` keys must
+also be finite once stored in the precision of the build, and ``cfl`` must
+still be above 0 there. In single precision ``densegas.cfl = 0.50000001`` with
+``densegas.order = 2`` stops the run, although it would be stored as 0.5.
 
 Messages from FLUME
 -------------------
@@ -181,7 +201,16 @@ which names FLUME's keys: read ``flume.cfl`` as ``densegas.cfl``,
 ``flume.dry_depth`` as ``densegas.dry_depth``, ``flume.gravity`` as the reduced
 gravity, and ``flume.init.surface_elevation`` and
 ``flume.init.dam_surface_elevation`` as ``densegas.init.depth`` and
-``densegas.init.dam_depth``. FLUME's start-up lines begin with ``FLUME:``.
+``densegas.init.dam_depth``, and ``flume.stop_time`` as
+``densegas.stop_time``. FLUME's start-up lines begin with ``FLUME:``.
+
+One of these messages asks for a key dense-gas does not have. A run with
+``densegas.max_step`` and no ``densegas.stop_time`` in which every depth falls
+to ``densegas.dry_depth`` or below during the run stops with "No cell has a
+wave speed above zero ... set flume.stop_time or flume.max_dt". Set
+``densegas.stop_time``; there is no ``densegas.max_dt``. A run that starts
+that way is stopped by dense-gas at start-up, with its own key names. A run
+that stops inside the solver has already written ``<prefix>00000``.
 
 Single precision and large coordinates
 --------------------------------------
@@ -197,7 +226,7 @@ the origin, when this matters.
 Output
 ------
 
-The run writes AMReX plotfiles, ``<prefix><step, five digits>``: the first
+The run writes AMReX plotfiles, ``<prefix><step, at least five digits>``: the first
 state, every ``densegas.plot_int`` steps, and the last state. If a plotfile of
 a name exists, AMReX first renames it to ``<name>.old.<number>``. The
 plotfiles are written by FLUME and carry its five field names.

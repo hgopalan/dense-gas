@@ -107,7 +107,8 @@ endif()
 # --- FLUME's solver library ---------------------------------------------------
 # Only Submodules/FLUME/Source is added: FLUME's own top level would add AMReX
 # a second time and register FLUME's tests. flume_lib is built on the AMReX
-# above; FLUME's executable is not built (EXCLUDE_FROM_ALL), and FLUME's own
+# above; FLUME's executable is not built (EXCLUDE_FROM_ALL; its binary
+# directory is not named flume, where that executable would be written), and FLUME's own
 # ERF submodule is not needed. FLUME's sources keep FLUME's warning flags, and
 # warnings in them are not errors here.
 set(DENSEGAS_FLUME_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Submodules/FLUME)
@@ -123,15 +124,32 @@ if(Git_FOUND)
                     OUTPUT_VARIABLE flume_erf OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     execute_process(COMMAND ${GIT_EXECUTABLE} -C ${CMAKE_CURRENT_SOURCE_DIR}/Submodules/ERF rev-parse HEAD
                     OUTPUT_VARIABLE own_erf OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-    if(flume_erf AND own_erf AND NOT flume_erf STREQUAL own_erf)
+    # The AMReX of FLUME's ERF commit, if this clone of ERF holds that commit,
+    # and the AMReX that is checked out.
+    set(flume_amrex "")
+    if(flume_erf)
+        execute_process(COMMAND ${GIT_EXECUTABLE} -C ${CMAKE_CURRENT_SOURCE_DIR}/Submodules/ERF
+                                rev-parse --verify --quiet ${flume_erf}:Submodules/AMReX
+                        OUTPUT_VARIABLE flume_amrex OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    endif()
+    execute_process(COMMAND ${GIT_EXECUTABLE} -C ${DENSEGAS_AMREX_DIR} rev-parse HEAD
+                    OUTPUT_VARIABLE own_amrex OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(flume_amrex AND own_amrex)
+        if(NOT flume_amrex STREQUAL own_amrex)
+            message(WARNING "Submodules/FLUME was tested on AMReX ${flume_amrex} (through the ERF "
+                            "commit it pins), and the AMReX built here is ${own_amrex}. Move "
+                            "the submodules together.")
+        endif()
+    elseif(flume_erf AND own_erf AND NOT flume_erf STREQUAL own_erf)
         message(WARNING "Submodules/FLUME pins ERF at ${flume_erf}, and Submodules/ERF is at "
-                        "${own_erf}: FLUME's solver is built on an AMReX other than the one "
-                        "it was tested with. Move the two submodules together.")
+                        "${own_erf}. The two AMReX commits could not be compared, so FLUME's "
+                        "solver may be built on an AMReX other than the one it was tested "
+                        "with. Move the submodules together.")
     endif()
 endif()
 set(FLUME_WERROR      OFF)
 set(FLUME_GPU_BACKEND ${DENSEGAS_GPU_BACKEND})
-add_subdirectory(${DENSEGAS_FLUME_DIR}/Source ${CMAKE_BINARY_DIR}/flume EXCLUDE_FROM_ALL SYSTEM)
+add_subdirectory(${DENSEGAS_FLUME_DIR}/Source ${CMAKE_BINARY_DIR}/flume_build EXCLUDE_FROM_ALL SYSTEM)
 # As for dense-gas's own library (Source/CMakeLists.txt): keep NaN and infinity.
 target_compile_options(flume_lib PRIVATE $<$<CXX_COMPILER_ID:IntelLLVM>:-fp-model=precise>)
 

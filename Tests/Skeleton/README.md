@@ -3,7 +3,8 @@
 ## Purpose
 
 Checks reading the inputs, building the grid and writing a plotfile, in a run
-without gas and without a step. Every field of the plotfile is zero.
+without gas and without a step. Every field of the plotfile is zero. One more
+test, `steps_no_gas`, takes one step to a stop time with the same deck.
 
 ## Files
 
@@ -50,7 +51,8 @@ boxes `ceil(n_cell_x / max_grid_size) * ceil(n_cell_y / max_grid_size)`.
 | `skeleton_defaults`          | 1       | the defaults                                             |
 | `skeleton_parmparse_verbose` | 1       | `amrex.parmparse.verbose=1` does not stop the run        |
 | `skeleton_unused_allowed`    | 1       | `amrex.abort_on_unused_inputs=0` lets an unread key pass |
+| `steps_no_gas`               | 1       | `densegas.stop_time=2.5` without gas: one step to 2.5 s; the run directory holds only `skel00000` and `skel00001` |
 
 ```bash
-ctest -R skeleton
+ctest -R "skeleton|steps_no_gas"
 ```

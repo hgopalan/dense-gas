@@ -1,5 +1,6 @@
 # Skeleton run: 48 x 32 cells of 2 m on [-10, 86] x [5, 69] m, in 6 boxes.
-# Every optional key has a value that is not its default.
+# Every optional key of the grid and the output has a value that is not its
+# default; the keys of the layer, apart from the gas density, are left out.
 densegas.n_cell        = 48 32
 densegas.prob_lo       = -10.0 5.0
 densegas.prob_hi       = 86.0 69.0

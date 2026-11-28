@@ -4,8 +4,8 @@ name: CI
 # up on the PR and not after it merges. dense-gas's own sources are compiled with
 # warnings as errors (DENSEGAS_WERROR=ON) in every CPU job.
 #
-# Only two submodules are needed: ERF, and the AMReX that ERF pins. ERF's other
-# submodules are not fetched.
+# Three submodules are needed: ERF, the AMReX that ERF pins, and FLUME. ERF's
+# other submodules and FLUME's own copy of ERF are not fetched.
 on:
   push:
     branches: [development]
@@ -67,7 +67,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            build-essential clang libomp-dev cmake ninja-build ccache \
+            build-essential clang cmake ninja-build ccache \
             libopenmpi-dev openmpi-bin
 
       - name: Set up ccache
@@ -99,8 +99,6 @@ jobs:
         run: cmake --build build-ci --parallel
 
       - name: Tests
-        env:
-          OMP_NUM_THREADS: "2"
         run: ctest --test-dir build-ci --output-on-failure
 
       # Tests write only under build-ci/, which is ignored; anything else

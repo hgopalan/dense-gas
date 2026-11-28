@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <initializer_list>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -66,6 +67,24 @@ all_digits (double v)
     os.precision(17);
     os << v;
     return os.str();
+}
+
+//! The same for a number held in the precision of the build: in single
+//! precision 1e-6 reads "1e-06" and not the digits of its double.
+std::string
+real_digits (amrex::Real v)
+{
+#ifdef AMREX_USE_FLOAT
+    for (const int digits : {6, 7, 8, 9}) {
+        std::ostringstream os;
+        os.precision(digits);
+        os << v;
+        if (digits == 9 || std::strtof(os.str().c_str(), nullptr) == v) { return os.str(); }
+    }
+    return {};
+#else
+    return all_digits(v);
+#endif
 }
 
 //! Read one real, if the key is given. Aborts unless it is finite, also once
@@ -227,10 +246,12 @@ read_inputs ()
     // plot_int: optional, one integer >= 0
     query_int(pp, "plot_int", 0, int_max, in.plot_int);
 
-    // stop_time: optional, one finite real >= 0
+    // stop_time: optional, one finite real >= 0. The time is kept in double
+    // precision; the plotfile header holds it in amrex::Real, so it must be
+    // finite there too.
     {
         double v = 0.0;
-        if (query_finite(pp, "stop_time", v, false)) {
+        if (query_finite(pp, "stop_time", v, true)) {
             if (!(v >= 0.0)) {
                 amrex::Abort("densegas.stop_time must be >= 0; it is " + all_digits(v));
             }
@@ -244,20 +265,26 @@ read_inputs ()
         if (query_int(pp, "max_step", 0, int_max, v)) { in.max_step = v; }
     }
 
-    // cfl: optional, finite, > 0 and <= 1. order: optional, 1 or 2.
+    // cfl: optional, finite, > 0 and <= 1, compared as typed; above 0 also once
+    // stored. order: optional, 1 or 2.
     {
-        double v = 0.0;
+        double v = static_cast<double>(in.cfl);
         if (query_finite(pp, "cfl", v, true)) {
-            in.cfl = static_cast<amrex::Real>(v);
-            if (!(in.cfl > amrex::Real(0.0) && v <= 1.0)) {
+            if (!(v > 0.0 && v <= 1.0)) {
                 amrex::Abort("densegas.cfl must be > 0 and <= 1; it is " + all_digits(v));
+            }
+            in.cfl = static_cast<amrex::Real>(v);
+            if (!(in.cfl > amrex::Real(0.0))) {
+                amrex::Abort("densegas.cfl must be > 0 once stored in this build's"
+                             " floating-point precision, where it is 0; it is "
+                             + all_digits(v));
             }
         }
         query_int(pp, "order", 1, 2, in.order);
         // At second order a side of a cell holds up to 1.5 times its depth.
-        if (in.order == 2 && !(in.cfl <= amrex::Real(0.5))) {
+        if (in.order == 2 && !(v <= 0.5)) {
             amrex::Abort("densegas.cfl must be <= 0.5 with densegas.order = 2; it is "
-                         + all_digits(in.cfl));
+                         + all_digits(v));
         }
     }
 
@@ -366,15 +393,48 @@ read_inputs ()
             if (!(x > first && x <= last)) {
                 std::string msg = "densegas.init.dam_position must leave a cell centre on each"
                                   " side of the dam: it must be > ";
-                msg += all_digits(first);
+                msg += real_digits(first);
                 msg += " and <= ";
-                msg += all_digits(last);
+                msg += real_digits(last);
                 msg += " in ";
                 msg += dir_name[d];
                 msg += "; it is ";
-                msg += all_digits(x);
+                msg += real_digits(x);
                 amrex::Abort(msg);
             }
+        }
+    }
+
+    // The largest term of the flux is a wave speed times a momentum flux, of
+    // the size c^3 h with c = sqrt(g' h). A depth whose c^3 h is within a
+    // factor 1024 of the largest number of the build would overflow in the
+    // first step.
+    {
+        const amrex::Real most = std::numeric_limits<amrex::Real>::max() / amrex::Real(1024.0);
+        const auto check_depth = [&] (const std::string& key, amrex::Real h) {
+            const amrex::Real c = std::sqrt(in.reduced_gravity * h);
+            if (!(c * c * c * h <= most)) {
+                amrex::Abort("densegas." + key + " is too large for this build's floating-point"
+                             " precision: with c = sqrt(reduced gravity * depth), c^3 * depth"
+                             " must be at most " + real_digits(most) + " m4/s3; the depth is "
+                             + real_digits(h));
+            }
+        };
+        if (in.init_depth.has_value()) { check_depth("init.depth", *in.init_depth); }
+        if (in.init_dam_position.has_value()) { check_depth("init.dam_depth", in.init_dam_depth); }
+    }
+
+    // Steps without a stop time need gas: the time step is set by the wave
+    // speed of the cells deeper than dry_depth, and nothing else limits it.
+    if (in.max_step.has_value() && *in.max_step > 0 && !in.stop_time.has_value()) {
+        amrex::Real deepest = in.init_depth.value_or(amrex::Real(0.0));
+        if (in.init_dam_position.has_value()) { deepest = std::max(deepest, in.init_dam_depth); }
+        if (!(deepest > in.dry_depth)) {
+            amrex::Abort("densegas.max_step without densegas.stop_time needs gas to set the time"
+                         " step: no initial depth (densegas.init.depth, densegas.init.dam_depth)"
+                         " is above densegas.dry_depth ("
+                         + real_digits(in.dry_depth)
+                         + " m). Set densegas.stop_time, or start with gas");
         }
     }
 

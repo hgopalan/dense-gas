@@ -4,9 +4,11 @@
     check_files.py <prefix> --steps N [N ...] [--last-time T [--rtol R]]
 
 The current directory must hold exactly the plotfiles <prefix><step, five
-digits> of the steps given, and no other entry that starts with the prefix.
-With --last-time, the time in the Header of the plotfile of the last step must
-be T within R times T (default 1e-12).
+digits> of the steps given, and nothing else: no log, no checkpoint, no
+renamed plotfile. With --last-time, the time in the Header of the plotfile of
+the last step must be T within R times T (default 1e-12). The Header holds the
+time in the precision of the build, so T must be exact in single precision or
+--rtol must allow for it.
 """
 import argparse
 import sys
@@ -22,9 +24,9 @@ def main():
     a = p.parse_args()
 
     want = sorted(f"{a.prefix}{n:05d}" for n in a.steps)
-    have = sorted(q.name for q in Path(".").iterdir() if q.name.startswith(a.prefix))
+    have = sorted(q.name for q in Path(".").iterdir())
     if have != want:
-        sys.exit(f"FAIL: plotfiles {have}, expected {want}")
+        sys.exit(f"FAIL: the run directory holds {have}, expected only {want}")
     for name in want:
         if not (Path(name) / "Header").is_file():
             sys.exit(f"FAIL: {name}/Header does not exist")
