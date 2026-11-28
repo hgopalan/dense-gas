@@ -1,4 +1,5 @@
-# Only the required keys: 128 x 65 cells of 2.5 m on [0, 320] x [0, 162.5] m.
+# Only the required keys (the density is that of carbon dioxide at 15 C): 128 x 65 cells of 2.5 m on [0, 320] x [0, 162.5] m.
 # The default max_grid_size, 64, splits this into 4 boxes.
 densegas.n_cell  = 128 65
 densegas.prob_hi = 320.0 162.5
+densegas.gas_density = 1.87

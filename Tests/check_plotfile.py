@@ -8,8 +8,9 @@
 Reads the plotfile's Header and Level_0/Cell_H (text files; no AMReX or numpy
 needed) and checks:
 
-  * one variable with the given name, one level, three dimensions, Cartesian
-    coordinates, no ghost cells, cell-centred boxes;
+  * the five fields of the gas layer, in order (depth, discharge_x,
+    discharge_y, bed_elevation, surface_elevation), one level, three
+    dimensions, Cartesian coordinates, no ghost cells, cell-centred boxes;
   * the domain is NX x NY x 1 cells and spans prob_lo to prob_hi in x and y,
     within R times the extent prob_hi - prob_lo (not R times the coordinate, so
     a shifted corner is seen at large coordinates), and exactly 0 to 1 in z;
@@ -19,13 +20,16 @@ needed) and checks:
     hold exactly NX * NY cells without overlap;
   * the number of data files the boxes are written to, which is the number of
     MPI ranks that own a box;
-  * the minimum and the maximum of the variable in every box equal V.
+  * the minimum and the maximum of the variable NAME in every box equal V, and
+    those of the other four fields equal 0 (a layer at rest on flat ground at
+    elevation 0; with NAME = depth, surface_elevation must equal V too).
 """
 import argparse
 import re
 import sys
 from pathlib import Path
 
+FIELDS = ["depth", "discharge_x", "discharge_y", "bed_elevation", "surface_elevation"]
 BOX = re.compile(r"\(\((-?\d+),(-?\d+),(-?\d+)\) \((-?\d+),(-?\d+),(-?\d+)\) \((-?\d+),(-?\d+),(-?\d+)\)\)")
 
 
@@ -126,7 +130,10 @@ def main():
     c = Checker()
     h = read_header(a.plotfile / "Header")
     nx, ny = a.n_cell
-    c.eq("variables", h["vars"], [a.var])
+    c.eq("variables", h["vars"], FIELDS)
+    if a.var not in ("depth", "surface_elevation"):
+        sys.exit(f"--var must be depth or surface_elevation, not {a.var}")
+    want = [a.value, 0.0, 0.0, 0.0, a.value]
     c.eq("dimensions", h["dim"], 3)
     c.eq("finest level", h["finest_level"], 0)
     c.eq("time", h["time"], 0.0)
@@ -170,8 +177,8 @@ def main():
 
     for name, rows in (("minimum", mins), ("maximum", maxs)):
         for k, row in enumerate(rows):
-            if row != [a.value]:
-                c.errors.append(f"{name} of {a.var} in box {k}: got {row}, expected {[a.value]}")
+            if row != want:
+                c.errors.append(f"{name} of the fields in box {k}: got {row}, expected {want}")
 
     if c.errors:
         print(f"FAIL: {a.plotfile}")

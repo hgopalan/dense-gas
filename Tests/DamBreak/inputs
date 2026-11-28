@@ -1,0 +1,18 @@
+# Dam break of a heavy gas on flat ground: a layer at rest, 2 m deep at
+# x < 50 m and 1 m deep beyond, on 400 x 4 cells of 0.25 m in 7 boxes, between
+# walls. The gas is twice as dense as the air, so the reduced gravity is half
+# of gravity: 4.905 m/s2. At 7 s the rarefaction has reached x = 28.1 m and the
+# shock x = 70.7 m, so neither has met a wall, and the state is the exact
+# solution on unbounded ground.
+densegas.n_cell        = 400 4
+densegas.prob_hi       = 100.0 1.0
+densegas.max_grid_size = 64
+densegas.plot_file     = dam
+densegas.stop_time     = 7.0
+
+densegas.ambient_density = 1.225
+densegas.gas_density     = 2.45
+
+densegas.init.depth        = 2.0
+densegas.init.dam_position = 50.0
+densegas.init.dam_depth    = 1.0

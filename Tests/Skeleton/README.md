@@ -2,8 +2,8 @@
 
 ## Purpose
 
-Checks the part of dense-gas that exists before the solver: reading the inputs,
-building the grid and writing one plotfile. The depth of the gas layer is zero.
+Checks reading the inputs, building the grid and writing a plotfile, in a run
+without gas and without a step. Every field of the plotfile is zero.
 
 ## Files
 
@@ -34,7 +34,8 @@ python3 ../Tests/check_plotfile.py skel00000 --n-cell 48 32 --prob-lo -10 5 --pr
 ## Expected Results
 
 - `inputs`: 6 boxes of 2 m cells in `skel00000`; one data file per MPI rank
-  that owns a box; `depth` is 0 in every box.
+  that owns a box; the five fields (`depth`, `discharge_x`, `discharge_y`,
+  `bed_elevation`, `surface_elevation`) are 0 in every box.
 - `inputs_defaults`: 4 boxes of 2.5 m cells in `plt00000`, which pins the
   default `densegas.max_grid_size` of 64.
 

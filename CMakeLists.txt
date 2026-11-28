@@ -3,6 +3,7 @@
 #
 #   git submodule update --init Submodules/ERF
 #   git -C Submodules/ERF submodule update --init --depth 1 Submodules/AMReX
+#   git submodule update --init Submodules/FLUME
 #   cmake -S . -B build-rel -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-rel -j 8
 #   ctest --test-dir build-rel --output-on-failure
@@ -29,7 +30,6 @@ endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 option(DENSEGAS_MPI          "Build with MPI"                                       ON)
-option(DENSEGAS_OMP          "Build with OpenMP"                                    OFF)
 option(DENSEGAS_TESTING      "AMReX_TESTING + assertions (SNaN fills, as GPU CI)"   OFF)
 option(DENSEGAS_ENABLE_TESTS "Register the tests"                                   ON)
 option(DENSEGAS_WERROR       "Warnings in dense-gas's own sources are errors"       OFF)
@@ -53,8 +53,12 @@ foreach(opt PRECISION GPU_BACKEND)
     endif()
 endforeach()
 
-if(DENSEGAS_OMP AND NOT DENSEGAS_GPU_BACKEND STREQUAL "NONE")
-    message(FATAL_ERROR "DENSEGAS_OMP=ON cannot be combined with DENSEGAS_GPU_BACKEND=${DENSEGAS_GPU_BACKEND}")
+# MPI ranks and GPUs only: FLUME's solver, which advances the gas layer, builds
+# without OpenMP. DENSEGAS_OMP=ON, on the command line or left in a build
+# directory's cache, stops the configure step.
+if(DENSEGAS_OMP)
+    message(FATAL_ERROR "DENSEGAS_OMP=ON is not supported: dense-gas builds without OpenMP. "
+                        "Remove it from the command line or the cache (cmake -U DENSEGAS_OMP).")
 endif()
 
 if(DENSEGAS_GPU_BACKEND STREQUAL "CUDA")
@@ -75,7 +79,7 @@ endif()
 set(AMReX_SPACEDIM       3)
 set(AMReX_PRECISION      ${DENSEGAS_PRECISION})
 set(AMReX_MPI            ${DENSEGAS_MPI})
-set(AMReX_OMP            ${DENSEGAS_OMP})
+set(AMReX_OMP            OFF)
 set(AMReX_GPU_BACKEND    ${DENSEGAS_GPU_BACKEND})
 set(AMReX_FORTRAN        OFF)
 set(AMReX_INSTALL        OFF)
@@ -99,6 +103,37 @@ list(APPEND CMAKE_MODULE_PATH ${DENSEGAS_AMREX_DIR}/Tools/CMake)
 if(WIN32)
     add_compile_definitions(_USE_MATH_DEFINES NOMINMAX)
 endif()
+
+# --- FLUME's solver library ---------------------------------------------------
+# Only Submodules/FLUME/Source is added: FLUME's own top level would add AMReX
+# a second time and register FLUME's tests. flume_lib is built on the AMReX
+# above; FLUME's executable is not built (EXCLUDE_FROM_ALL), and FLUME's own
+# ERF submodule is not needed. FLUME's sources keep FLUME's warning flags, and
+# warnings in them are not errors here.
+set(DENSEGAS_FLUME_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Submodules/FLUME)
+if(NOT EXISTS ${DENSEGAS_FLUME_DIR}/Source/CMakeLists.txt)
+    message(FATAL_ERROR
+        "FLUME was not found in Submodules/FLUME. Run:\n"
+        "  git submodule update --init Submodules/FLUME")
+endif()
+# FLUME's sources are tested on the AMReX of the ERF commit FLUME pins.
+find_package(Git QUIET)
+if(Git_FOUND)
+    execute_process(COMMAND ${GIT_EXECUTABLE} -C ${DENSEGAS_FLUME_DIR} rev-parse HEAD:Submodules/ERF
+                    OUTPUT_VARIABLE flume_erf OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND ${GIT_EXECUTABLE} -C ${CMAKE_CURRENT_SOURCE_DIR}/Submodules/ERF rev-parse HEAD
+                    OUTPUT_VARIABLE own_erf OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(flume_erf AND own_erf AND NOT flume_erf STREQUAL own_erf)
+        message(WARNING "Submodules/FLUME pins ERF at ${flume_erf}, and Submodules/ERF is at "
+                        "${own_erf}: FLUME's solver is built on an AMReX other than the one "
+                        "it was tested with. Move the two submodules together.")
+    endif()
+endif()
+set(FLUME_WERROR      OFF)
+set(FLUME_GPU_BACKEND ${DENSEGAS_GPU_BACKEND})
+add_subdirectory(${DENSEGAS_FLUME_DIR}/Source ${CMAKE_BINARY_DIR}/flume EXCLUDE_FROM_ALL SYSTEM)
+# As for dense-gas's own library (Source/CMakeLists.txt): keep NaN and infinity.
+target_compile_options(flume_lib PRIVATE $<$<CXX_COMPILER_ID:IntelLLVM>:-fp-model=precise>)
 
 add_subdirectory(Source)
 

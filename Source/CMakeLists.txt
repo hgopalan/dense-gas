@@ -2,10 +2,11 @@
 # same compiled code.
 add_library(densegas_lib STATIC
     DG_Inputs.cpp
+    DG_Layer.cpp
     DG_Run.cpp)
 
 target_include_directories(densegas_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(densegas_lib PUBLIC AMReX::amrex)
+target_link_libraries(densegas_lib PUBLIC flume_lib AMReX::amrex)
 
 add_executable(densegas main.cpp)
 target_link_libraries(densegas PRIVATE densegas_lib)

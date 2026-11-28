@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -48,6 +49,51 @@ checked_int (long long v, long long lo, long long hi, const std::string& key,
         amrex::Abort(msg);
     }
     return static_cast<int>(v);
+}
+
+//! A number in the fewest digits that read back as the same number.
+std::string
+all_digits (double v)
+{
+    for (const int digits : {15, 16}) {
+        std::ostringstream os;
+        os.precision(digits);
+        os << v;
+        // strtod, not stod: stod throws on a number below the normal range.
+        if (std::strtod(os.str().c_str(), nullptr) == v) { return os.str(); }
+    }
+    std::ostringstream os;
+    os.precision(17);
+    os << v;
+    return os.str();
+}
+
+//! Read one real, if the key is given. Aborts unless it is finite, also once
+//! stored in amrex::Real when `as_real`. Returns whether the key is given.
+bool
+query_finite (const amrex::ParmParse& pp, const std::string& key, double& v, bool as_real)
+{
+    if (!pp.contains(key)) { return false; }
+    require_count(pp, key, 1);
+    double typed = 0.0;
+    pp.get(key, typed);
+    if (!std::isfinite(typed) || (as_real && !std::isfinite(static_cast<amrex::Real>(typed)))) {
+        amrex::Abort("densegas." + key + " must be finite; it is " + all_digits(typed));
+    }
+    v = typed;
+    return true;
+}
+
+//! Read one integer in [lo, hi], if the key is given. Returns whether it is.
+bool
+query_int (const amrex::ParmParse& pp, const std::string& key, long long lo, long long hi, int& v)
+{
+    if (!pp.contains(key)) { return false; }
+    require_count(pp, key, 1);
+    long long typed = 0;
+    pp.get(key, typed);
+    v = checked_int(typed, lo, hi, key, "");
+    return true;
 }
 
 } // namespace
@@ -173,6 +219,162 @@ read_inputs ()
         pp.get("plot_file", in.plot_file);
         if (in.plot_file.empty()) {
             amrex::Abort("densegas.plot_file must not be empty");
+        }
+    }
+
+    const int int_max = std::numeric_limits<int>::max();
+
+    // plot_int: optional, one integer >= 0
+    query_int(pp, "plot_int", 0, int_max, in.plot_int);
+
+    // stop_time: optional, one finite real >= 0
+    {
+        double v = 0.0;
+        if (query_finite(pp, "stop_time", v, false)) {
+            if (!(v >= 0.0)) {
+                amrex::Abort("densegas.stop_time must be >= 0; it is " + all_digits(v));
+            }
+            in.stop_time = v;
+        }
+    }
+
+    // max_step: optional, one integer >= 0
+    {
+        int v = 0;
+        if (query_int(pp, "max_step", 0, int_max, v)) { in.max_step = v; }
+    }
+
+    // cfl: optional, finite, > 0 and <= 1. order: optional, 1 or 2.
+    {
+        double v = 0.0;
+        if (query_finite(pp, "cfl", v, true)) {
+            in.cfl = static_cast<amrex::Real>(v);
+            if (!(in.cfl > amrex::Real(0.0) && v <= 1.0)) {
+                amrex::Abort("densegas.cfl must be > 0 and <= 1; it is " + all_digits(v));
+            }
+        }
+        query_int(pp, "order", 1, 2, in.order);
+        // At second order a side of a cell holds up to 1.5 times its depth.
+        if (in.order == 2 && !(in.cfl <= amrex::Real(0.5))) {
+            amrex::Abort("densegas.cfl must be <= 0.5 with densegas.order = 2; it is "
+                         + all_digits(in.cfl));
+        }
+    }
+
+    // dry_depth: optional, finite, >= 0
+    {
+        double v = 0.0;
+        if (query_finite(pp, "dry_depth", v, true)) {
+            if (!(v >= 0.0)) {
+                amrex::Abort("densegas.dry_depth must be >= 0; it is " + all_digits(v));
+            }
+            in.dry_depth = static_cast<amrex::Real>(v);
+        }
+    }
+
+    // gravity, ambient_density: optional, finite, > 0. gas_density: required,
+    // finite, above ambient_density. Compared as typed, in double precision.
+    if (query_finite(pp, "gravity", in.gravity, false) && !(in.gravity > 0.0)) {
+        amrex::Abort("densegas.gravity must be > 0; it is " + all_digits(in.gravity));
+    }
+    if (query_finite(pp, "ambient_density", in.ambient_density, false)
+        && !(in.ambient_density > 0.0)) {
+        amrex::Abort("densegas.ambient_density must be > 0; it is "
+                     + all_digits(in.ambient_density));
+    }
+    if (!query_finite(pp, "gas_density", in.gas_density, false)) {
+        amrex::Abort("densegas.gas_density is required: the density of the gas layer, kg/m3");
+    }
+    if (!(in.gas_density > in.ambient_density)) {
+        amrex::Abort("densegas.gas_density must be greater than densegas.ambient_density ("
+                     + all_digits(in.ambient_density) + " kg/m3): the layer is a gas heavier"
+                     " than the air around it; it is " + all_digits(in.gas_density));
+    }
+    {
+        const double gp = reduced_gravity(in.gravity, in.gas_density, in.ambient_density);
+        in.reduced_gravity = static_cast<amrex::Real>(gp);
+        if (!std::isfinite(in.reduced_gravity)
+            || !(in.reduced_gravity >= std::numeric_limits<amrex::Real>::min())) {
+            amrex::Abort("densegas.gravity, densegas.gas_density and densegas.ambient_density"
+                         " give a reduced gravity this build's floating-point precision cannot"
+                         " hold as a normal number above 0: " + all_digits(gp) + " m/s2");
+        }
+    }
+
+    // init.depth: optional, finite, >= 0. Without it the domain has no gas.
+    {
+        double v = 0.0;
+        if (query_finite(pp, "init.depth", v, true)) {
+            if (!(v >= 0.0)) {
+                amrex::Abort("densegas.init.depth must be >= 0; it is " + all_digits(v));
+            }
+            in.init_depth = static_cast<amrex::Real>(v);
+        }
+    }
+
+    // init.dam_position, init.dam_depth, init.dam_direction: a dam
+    {
+        double v = 0.0;
+        if (query_finite(pp, "init.dam_position", v, true)) {
+            in.init_dam_position = static_cast<amrex::Real>(v);
+        }
+        const bool dam = in.init_dam_position.has_value();
+        const bool dam_depth = query_finite(pp, "init.dam_depth", v, true);
+        if (dam_depth) {
+            if (!(v >= 0.0)) {
+                amrex::Abort("densegas.init.dam_depth must be >= 0; it is " + all_digits(v));
+            }
+            in.init_dam_depth = static_cast<amrex::Real>(v);
+        }
+        const bool dam_direction = pp.contains("init.dam_direction");
+        if (dam_direction) {
+            require_count(pp, "init.dam_direction", 1);
+            std::string s;
+            pp.get("init.dam_direction", s);
+            if (s == "x") {
+                in.init_dam_direction = 0;
+            } else if (s == "y") {
+                in.init_dam_direction = 1;
+            } else {
+                amrex::Abort("densegas.init.dam_direction must be x or y; it is " + s);
+            }
+        }
+        if (dam_depth && !dam) {
+            amrex::Abort("densegas.init.dam_depth needs densegas.init.dam_position");
+        }
+        if (dam_direction && !dam) {
+            amrex::Abort("densegas.init.dam_direction needs densegas.init.dam_position");
+        }
+        if (dam && !in.init_depth.has_value()) {
+            amrex::Abort("densegas.init.dam_position needs densegas.init.depth: the depth on"
+                         " the low-coordinate side of the dam");
+        }
+        if (dam && !dam_depth) {
+            amrex::Abort("densegas.init.dam_position needs densegas.init.dam_depth: the depth on"
+                         " the high-coordinate side of the dam");
+        }
+        if (dam) {
+            // A cell is on the low side when its centre is below the dam. Each
+            // side must hold a cell, or one of the two depths would not be used.
+            const int d = in.init_dam_direction;
+            const amrex::Real x = *in.init_dam_position;
+            const amrex::Real dx = (in.prob_hi[d] - in.prob_lo[d])
+                                   / static_cast<amrex::Real>(in.n_cell[d]);
+            const amrex::Real first = in.prob_lo[d] + amrex::Real(0.5) * dx;
+            const amrex::Real last = in.prob_lo[d]
+                + (static_cast<amrex::Real>(in.n_cell[d] - 1) + amrex::Real(0.5)) * dx;
+            if (!(x > first && x <= last)) {
+                std::string msg = "densegas.init.dam_position must leave a cell centre on each"
+                                  " side of the dam: it must be > ";
+                msg += all_digits(first);
+                msg += " and <= ";
+                msg += all_digits(last);
+                msg += " in ";
+                msg += dir_name[d];
+                msg += "; it is ";
+                msg += all_digits(x);
+                amrex::Abort(msg);
+            }
         }
     }
 

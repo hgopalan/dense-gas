@@ -5,3 +5,4 @@ densegas.prob_lo       = -10.0 5.0
 densegas.prob_hi       = 86.0 69.0
 densegas.max_grid_size = 16
 densegas.plot_file     = skel
+densegas.gas_density = 1.87

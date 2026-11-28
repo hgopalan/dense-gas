@@ -119,7 +119,7 @@ densegas_add_regtest(skeleton_unused_allowed NPROCS 1
 
 # --- Inputs that must abort ---------------------------------------------------
 # One test per check in Source/DG_Inputs.cpp.
-set(ok densegas.n_cell=8\ 8 densegas.prob_hi=8\ 8)
+set(ok densegas.n_cell=8\ 8 densegas.prob_hi=8\ 8 densegas.gas_density=1.87)
 densegas_add_abort_test(abort_n_cell_missing   EXPECT "densegas\\.n_cell is required"
     ARGS densegas.prob_hi=8\ 8)
 densegas_add_abort_test(abort_n_cell_zero      EXPECT "densegas\\.n_cell must be >= 1 and <= 536870912 in x and y; it is 0"
@@ -180,7 +180,8 @@ densegas_add_abort_test(abort_max_grid_size_two   EXPECT "densegas\\.max_grid_si
 # before any array is made.
 densegas_add_abort_test(abort_too_many_boxes
     EXPECT "densegas\\.n_cell and densegas\\.max_grid_size give 17592186044416 boxes; the most allowed is 2147483647"
-    ARGS densegas.n_cell=4194304\ 4194304 densegas.prob_hi=4194304\ 4194304 densegas.max_grid_size=1)
+    ARGS densegas.n_cell=4194304\ 4194304 densegas.prob_hi=4194304\ 4194304 densegas.max_grid_size=1
+         densegas.gas_density=1.87)
 densegas_add_abort_test(abort_plot_file_empty  EXPECT "densegas\\.plot_file must not be empty"
     ARGS ${ok} densegas.plot_file=\"\")
 densegas_add_abort_test(abort_plot_file_two    EXPECT "densegas\\.plot_file needs exactly 1 value; it has 2"
@@ -195,3 +196,185 @@ densegas_add_abort_test(abort_unused_key_other_namespace
 densegas_add_abort_test(abort_unused_key_quiet
     EXPECT "Key\\(s\\) that nothing read [^:]*:[^a-z]*geometry\\.prob_lo "
     ARGS ${ok} geometry.prob_lo=0\ 0\ 0 amrex.verbose=0)
+
+# --- Dam break of a heavy gas -------------------------------------------------
+# Tests/DamBreak/inputs: a layer at rest, 2 m and 1 m deep, of a gas twice as
+# dense as the air: g' = g (2.45 - 1.225) / 2.45 = 4.905 m/s2. The state at 7 s
+# is compared with the exact solution of the shallow-water dam break with g'
+# in place of g (FLUME's check_dam_break.py, which states it): hm = 1.4538 m,
+# um = 0.9233 m/s, shock speed 2.9579 m/s. With g itself the shock would be at
+# 79.3 m, 34 cells from its place. The bounds are FLUME's for the same case in
+# water: L1 error 2 %, constant state 0.5 %, shock within 1 cell. The check
+# also sums the depth: the volume of gas is conserved to round-off. 7 boxes
+# on 2 and on 4 ranks give the ranks unequal numbers of boxes.
+set(check_dam_break ${Python3_EXECUTABLE}
+    ${PROJECT_SOURCE_DIR}/Submodules/FLUME/Tests/check_dam_break.py)
+set(dam_inputs ${CMAKE_CURRENT_SOURCE_DIR}/DamBreak/inputs)
+set(wet_bounds --l1-max 0.02 --plateau-rtol 0.005 --shock-cells 1)
+foreach(np 1 2 4)
+    densegas_add_regtest(dam_break_x_np${np} NPROCS ${np}
+        INPUTS ${dam_inputs}
+        CHECK ${check_dam_break} dam --time 7 --direction x --position 50
+              --surface-lo 2 --surface-hi 1 --gravity 4.905 ${wet_bounds})
+endforeach()
+# Along y, with the deep gas on the high side: the shock runs towards low y.
+densegas_add_regtest(dam_break_y NPROCS 2
+    INPUTS ${dam_inputs}
+    ARGS densegas.n_cell=4\ 400 densegas.prob_hi=1\ 100 densegas.init.dam_direction=y
+         densegas.init.depth=1 densegas.init.dam_depth=2
+    CHECK ${check_dam_break} dam --time 7 --direction y --position 50
+          --surface-lo 1 --surface-hi 2 --gravity 4.905 ${wet_bounds})
+# Second order: L1 error 0.24 % of the depth step and 0.49 % of the discharge,
+# against 0.80 % and 1.58 % at first order. The bound, 0.7 %, is one the first
+# order does not meet, so the test fails if densegas.order is not used.
+densegas_add_regtest(dam_break_x_second_order NPROCS 2
+    INPUTS ${dam_inputs}
+    ARGS densegas.order=2
+    CHECK ${check_dam_break} dam --time 7 --direction x --position 50
+          --surface-lo 2 --surface-hi 1 --gravity 4.905
+          --l1-max 0.007 --plateau-rtol 0.005 --shock-cells 1)
+# No gas beyond the dam: Ritter's solution, whose front is at 93.8 m at 7 s.
+# The depth beyond the exact front is zero and no depth is negative.
+densegas_add_regtest(dam_break_dry_x NPROCS 2
+    INPUTS ${dam_inputs}
+    ARGS densegas.init.dam_depth=0
+    CHECK ${check_dam_break} dam --time 7 --direction x --position 50
+          --surface-lo 2 --surface-hi 0 --gravity 4.905 --l1-max 0.01 --front-max 0)
+# With densegas.dry_depth = 0 the scheme carries a trace of gas one cell per
+# step ahead of the front: above zero and below 1e-11 of 2 m. With the default
+# dry depth there is none, so the test fails if the key is not used.
+densegas_add_regtest(dam_break_dry_x_no_tolerance NPROCS 2
+    INPUTS ${dam_inputs}
+    ARGS densegas.init.dam_depth=0 densegas.dry_depth=0
+    CHECK ${check_dam_break} dam --time 7 --direction x --position 50
+          --surface-lo 2 --surface-hi 0 --gravity 4.905 --l1-max 0.01 --front-max 1e-11
+          --front-min 1e-30)
+# The three keys of the reduced gravity, none at its default:
+# g' = 19.62 (4.9 - 2.45) / 4.9 = 9.81 m/s2, so the state at 5 s is that of
+# water under gravity (hm = 1.4538 m, shock at 70.9 m).
+densegas_add_regtest(dam_break_x_gravity_keys NPROCS 2
+    INPUTS ${dam_inputs}
+    ARGS densegas.gravity=19.62 densegas.ambient_density=2.45 densegas.gas_density=4.9
+         densegas.stop_time=5
+    CHECK ${check_dam_break} dam --time 5 --direction x --position 50
+          --surface-lo 2 --surface-hi 1 --gravity 9.81 ${wet_bounds})
+# A cfl that is not the default: half the step, so twice the steps. The check
+# pins the first step, from the dry-side dam break (FLUME's check): the time
+# after one step is cfl / (c1 / dx + c1 / dy), c1 = sqrt(g' h1).
+densegas_add_regtest(dam_break_first_step_cfl NPROCS 1
+    INPUTS ${dam_inputs}
+    ARGS densegas.init.dam_depth=0 densegas.cfl=0.25 densegas.max_step=1 densegas.dry_depth=0
+    CHECK ${check_dam_break} dam --direction x --position 50
+          --surface-lo 2 --surface-hi 0 --gravity 4.905 --first-step-cfl 0.25)
+
+# --- Time control and output ---------------------------------------------------
+set(check_files ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_files.py)
+# max_step = 3 with plot_int = 2: plotfiles of steps 0, 2 and 3 (the last).
+densegas_add_regtest(steps_max_step_plot_int NPROCS 1
+    INPUTS ${dam_inputs}
+    ARGS densegas.max_step=3 densegas.plot_int=2
+    CHECK ${check_files} dam --steps 0 2 3)
+# A dam at the centre of the last cell, 99.875 m, is allowed: that cell alone
+# is on the high side.
+densegas_add_regtest(steps_dam_at_last_centre NPROCS 1
+    INPUTS ${dam_inputs}
+    ARGS densegas.init.dam_position=99.875 densegas.max_step=0
+    CHECK ${check_dam_break} dam --direction x --position 99.875
+          --surface-lo 2 --surface-hi 1 --initial-only)
+# No gas: nothing limits the step, so one step lands on stop_time.
+densegas_add_regtest(steps_no_gas NPROCS 2
+    INPUTS ${CMAKE_CURRENT_SOURCE_DIR}/Skeleton/inputs
+    ARGS densegas.stop_time=2.5
+    CHECK ${check_files} skel --steps 0 1 --last-time 2.5)
+# max_step = 0 and stop_time = 0: no step, and one plotfile.
+densegas_add_regtest(steps_max_step_zero NPROCS 1
+    INPUTS ${dam_inputs}
+    ARGS densegas.max_step=0
+    CHECK ${check_files} dam --steps 0)
+densegas_add_regtest(steps_stop_time_zero NPROCS 1
+    INPUTS ${dam_inputs}
+    ARGS densegas.stop_time=0
+    CHECK ${check_files} dam --steps 0)
+
+# --- Inputs of the layer that must abort ----------------------------------------
+# One test per check of these keys in Source/DG_Inputs.cpp.
+densegas_add_abort_test(abort_gas_density_missing EXPECT "densegas\\.gas_density is required"
+    ARGS densegas.n_cell=8\ 8 densegas.prob_hi=8\ 8)
+densegas_add_abort_test(abort_gas_density_equal
+    EXPECT "densegas\\.gas_density must be greater than densegas\\.ambient_density \\(1\\.225 kg/m3\\).*it is 1\\.225"
+    ARGS densegas.n_cell=8\ 8 densegas.prob_hi=8\ 8 densegas.gas_density=1.225)
+densegas_add_abort_test(abort_gas_density_below
+    EXPECT "densegas\\.gas_density must be greater than densegas\\.ambient_density \\(2 kg/m3\\).*it is 1\\.87"
+    ARGS ${ok} densegas.ambient_density=2)
+densegas_add_abort_test(abort_gas_density_nan EXPECT "densegas\\.gas_density must be finite"
+    ARGS densegas.n_cell=8\ 8 densegas.prob_hi=8\ 8 densegas.gas_density=nan)
+densegas_add_abort_test(abort_gas_density_two EXPECT "densegas\\.gas_density needs exactly 1 value; it has 2"
+    ARGS densegas.n_cell=8\ 8 densegas.prob_hi=8\ 8 densegas.gas_density=2\ 3)
+densegas_add_abort_test(abort_ambient_density_zero EXPECT "densegas\\.ambient_density must be > 0; it is 0"
+    ARGS ${ok} densegas.ambient_density=0)
+densegas_add_abort_test(abort_ambient_density_inf EXPECT "densegas\\.ambient_density must be finite"
+    ARGS ${ok} densegas.ambient_density=inf)
+densegas_add_abort_test(abort_gravity_zero EXPECT "densegas\\.gravity must be > 0; it is 0"
+    ARGS ${ok} densegas.gravity=0)
+densegas_add_abort_test(abort_gravity_negative EXPECT "densegas\\.gravity must be > 0; it is -9\\.81"
+    ARGS ${ok} densegas.gravity=-9.81)
+densegas_add_abort_test(abort_gravity_nan EXPECT "densegas\\.gravity must be finite"
+    ARGS ${ok} densegas.gravity=nan)
+# A reduced gravity below the smallest normal number of either precision.
+densegas_add_abort_test(abort_reduced_gravity_too_small
+    EXPECT "densegas\\.gravity, densegas\\.gas_density and densegas\\.ambient_density give a reduced gravity"
+    ARGS ${ok} densegas.gravity=1e-305 densegas.ambient_density=1.8699999)
+densegas_add_abort_test(abort_stop_time_negative EXPECT "densegas\\.stop_time must be >= 0; it is -1"
+    ARGS ${ok} densegas.stop_time=-1)
+densegas_add_abort_test(abort_stop_time_inf EXPECT "densegas\\.stop_time must be finite"
+    ARGS ${ok} densegas.stop_time=inf)
+densegas_add_abort_test(abort_max_step_negative EXPECT "densegas\\.max_step must be >= 0 and <= 2147483647; it is -1"
+    ARGS ${ok} densegas.max_step=-1)
+densegas_add_abort_test(abort_max_step_wraps EXPECT "densegas\\.max_step must be .* it is 4294967297"
+    ARGS ${ok} densegas.max_step=4294967297)
+densegas_add_abort_test(abort_plot_int_negative EXPECT "densegas\\.plot_int must be >= 0 and <= 2147483647; it is -2"
+    ARGS ${ok} densegas.plot_int=-2)
+densegas_add_abort_test(abort_cfl_zero EXPECT "densegas\\.cfl must be > 0 and <= 1; it is 0"
+    ARGS ${ok} densegas.cfl=0)
+densegas_add_abort_test(abort_cfl_above_one EXPECT "densegas\\.cfl must be > 0 and <= 1; it is 1\\.01"
+    ARGS ${ok} densegas.cfl=1.01)
+densegas_add_abort_test(abort_cfl_nan EXPECT "densegas\\.cfl must be finite"
+    ARGS ${ok} densegas.cfl=nan)
+densegas_add_abort_test(abort_cfl_second_order EXPECT "densegas\\.cfl must be <= 0\\.5 with densegas\\.order = 2; it is 0\\.75"
+    ARGS ${ok} densegas.cfl=0.75 densegas.order=2)
+densegas_add_abort_test(abort_order_zero EXPECT "densegas\\.order must be >= 1 and <= 2; it is 0"
+    ARGS ${ok} densegas.order=0)
+densegas_add_abort_test(abort_order_three EXPECT "densegas\\.order must be >= 1 and <= 2; it is 3"
+    ARGS ${ok} densegas.order=3)
+densegas_add_abort_test(abort_dry_depth_negative EXPECT "densegas\\.dry_depth must be >= 0; it is -1e-06"
+    ARGS ${ok} densegas.dry_depth=-1e-6)
+densegas_add_abort_test(abort_dry_depth_inf EXPECT "densegas\\.dry_depth must be finite"
+    ARGS ${ok} densegas.dry_depth=inf)
+densegas_add_abort_test(abort_init_depth_negative EXPECT "densegas\\.init\\.depth must be >= 0; it is -1"
+    ARGS ${ok} densegas.init.depth=-1)
+densegas_add_abort_test(abort_init_depth_nan EXPECT "densegas\\.init\\.depth must be finite"
+    ARGS ${ok} densegas.init.depth=nan)
+set(dam ${ok} densegas.init.depth=2 densegas.init.dam_position=4 densegas.init.dam_depth=1)
+densegas_add_abort_test(abort_dam_depth_negative EXPECT "densegas\\.init\\.dam_depth must be >= 0; it is -1"
+    ARGS ${ok} densegas.init.depth=2 densegas.init.dam_position=4 densegas.init.dam_depth=-1)
+densegas_add_abort_test(abort_dam_depth_alone EXPECT "densegas\\.init\\.dam_depth needs densegas\\.init\\.dam_position"
+    ARGS ${ok} densegas.init.depth=2 densegas.init.dam_depth=1)
+densegas_add_abort_test(abort_dam_direction_alone EXPECT "densegas\\.init\\.dam_direction needs densegas\\.init\\.dam_position"
+    ARGS ${ok} densegas.init.depth=2 densegas.init.dam_direction=y)
+densegas_add_abort_test(abort_dam_direction_z EXPECT "densegas\\.init\\.dam_direction must be x or y; it is z"
+    ARGS ${dam} densegas.init.dam_direction=z)
+densegas_add_abort_test(abort_dam_without_depth EXPECT "densegas\\.init\\.dam_position needs densegas\\.init\\.depth"
+    ARGS ${ok} densegas.init.dam_position=4 densegas.init.dam_depth=1)
+densegas_add_abort_test(abort_dam_without_dam_depth EXPECT "densegas\\.init\\.dam_position needs densegas\\.init\\.dam_depth"
+    ARGS ${ok} densegas.init.depth=2 densegas.init.dam_position=4)
+densegas_add_abort_test(abort_dam_position_nan EXPECT "densegas\\.init\\.dam_position must be finite"
+    ARGS ${ok} densegas.init.depth=2 densegas.init.dam_position=nan densegas.init.dam_depth=1)
+# 8 cells of 1 m: centres at 0.5 to 7.5 m. A dam at 0.5 m has no cell below
+# it, and one at 7.6 m none at or above it; 7.5 m is allowed (steps_dam_at_last_centre).
+densegas_add_abort_test(abort_dam_position_low
+    EXPECT "densegas\\.init\\.dam_position must leave a cell centre on each side of the dam: it must be > 0\\.5 and <= 7\\.5 in x; it is 0\\.5"
+    ARGS ${ok} densegas.init.depth=2 densegas.init.dam_position=0.5 densegas.init.dam_depth=1)
+densegas_add_abort_test(abort_dam_position_high
+    EXPECT "densegas\\.init\\.dam_position must leave a cell centre on each side of the dam: it must be > 0\\.5 and <= 7\\.5 in y; it is 7\\.6"
+    ARGS ${ok} densegas.init.depth=2 densegas.init.dam_position=7.6 densegas.init.dam_depth=1
+         densegas.init.dam_direction=y)

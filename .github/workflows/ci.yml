@@ -49,10 +49,6 @@ jobs:
             compiler: clang
             build_type: Release
             flags: ""
-          - name: gcc Release OpenMP
-            compiler: gcc
-            build_type: Release
-            flags: "-DDENSEGAS_OMP=ON"
           - name: gcc Debug with AMReX testing
             compiler: gcc
             build_type: Debug
